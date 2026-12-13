@@ -1,7 +1,7 @@
-mod model;
-mod bin_format;
-mod csv_format;
+pub mod bin_format;
+pub mod csv_format;
+pub mod model;
 
-mod text_format;
-mod error;
-mod format;
+pub mod error;
+pub mod format;
+pub mod text_format;

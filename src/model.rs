@@ -1,13 +1,7 @@
-﻿use std::fmt::{Display, Formatter};
+use std::fmt::{Display, Formatter};
 
-pub enum Format {
-    None = 0,
-    Text = 1,
-    Csv = 2,
-    Binary = 3,
-}
 #[repr(i32)]
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum OpKind {
     None = 0,
     Income = 1,
@@ -42,7 +36,7 @@ impl Display for OpKind {
         match self {
             OpKind::Income => write!(f, "income"),
             OpKind::Expense => write!(f, "expense"),
-            OpKind::None => write!(f, "none")
+            OpKind::None => write!(f, "none"),
         }
     }
 }
@@ -53,6 +47,9 @@ impl TransactionAmount {
     pub fn new(value: i64) -> Self {
         TransactionAmount(value)
     }
+    pub fn value(&self) -> i64 {
+        self.0
+    }
 }
 
 impl Display for TransactionAmount {
@@ -61,15 +58,30 @@ impl Display for TransactionAmount {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct Transaction{
+pub struct Transaction {
     pub date: String,
     pub category: String,
     pub kind: OpKind,
     pub amount: TransactionAmount,
 }
 
+impl Transaction {
+    pub fn default() -> Self {
+        Self {
+            date: "0000-00-00".to_string(),
+            category: "".to_string(),
+            kind: OpKind::None,
+            amount: TransactionAmount::new(0),
+        }
+    }
+}
+
 impl Display for Transaction {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{};{};{};{}", self.date, self.category, self.kind, self.amount)
+        write!(
+            f,
+            "{};{};{};{}",
+            self.date, self.category, self.kind, self.amount
+        )
     }
 }
