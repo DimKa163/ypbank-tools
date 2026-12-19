@@ -1,5 +1,5 @@
 use crate::format::{Reader, Writer};
-use crate::model::{OpKind, Transaction, TransactionAmount};
+use crate::model::Transaction;
 use std::error::Error;
 use std::io::{BufRead, BufReader, Read, Write};
 
@@ -21,19 +21,11 @@ impl<R: Read> Reader<Transaction> for CsvReader<R> {
         let mut transactions = Vec::with_capacity(4);
         loop {
             let mut transaction = Transaction::default();
-            let mut line = String::new();
-            let read = buf_reader.read_line(&mut line)?;
+            let read = CsvUnmarshaller::unmarshal(&mut transaction, &mut buf_reader)?;
             if read == 0 {
                 break;
             }
-            let parts = line.split(",").map(|f| f.trim()).collect::<Vec<&str>>();
-            if parts.len() != 4 {
-                return Err(format!("Invalid number of fields provided: {}", parts.len()).into());
-            }
-            transaction.date = parts[0].to_string();
-            transaction.category = parts[1].to_string();
-            transaction.kind = OpKind::try_from(parts[2])?;
-            transaction.amount = TransactionAmount::new(parts[3].parse()?);
+
             transactions.push(transaction);
         }
         Ok(transactions)
@@ -51,25 +43,25 @@ impl<W: Write> CsvWriter<W> {
 impl<W: Write> Writer<Transaction> for CsvWriter<W> {
     fn write_all(&mut self, value: &[Transaction]) -> Result<usize, Box<dyn Error>> {
         let mut written = 0;
-        written += self
-            .w
-            .write(format!("{},{},{},{}\n", "date", "category", "kind", "amount").as_bytes())?;
+        let v = value[0].clone().header();
+        written += self.w.write(v.as_bytes())?;
         for transaction in value {
-            let str = String::from(
-                format!(
-                    "{},{},{},{}\n",
-                    transaction.date, transaction.category, transaction.kind, transaction.amount
-                )
-                .as_str(),
-            );
-            let buf = str.as_bytes();
-            self.w.write_all(buf)?;
-            written += buf.len();
+            written += CsvMarshaller::marshal(transaction, &mut self.w)?;
         }
         Ok(written)
     }
 }
+pub trait Header {
+    fn header(self) -> String;
+}
 
+pub trait CsvMarshaller<W: Write> {
+    fn marshal(&self, w: &mut W) -> Result<usize, Box<dyn Error>>;
+}
+
+pub trait CsvUnmarshaller<R: Read> {
+    fn unmarshal(&mut self, r: &mut BufReader<R>) -> Result<usize, Box<dyn Error>>;
+}
 // ==================== ТЕСТЫ ====================
 #[cfg(test)]
 mod tests {

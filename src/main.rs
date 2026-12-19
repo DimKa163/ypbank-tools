@@ -57,7 +57,7 @@ fn create_reader(src: &str, file: File) -> Result<Box<dyn Reader<Transaction>>, 
 fn create_writer(dest: &str, file: File) -> Result<Box<dyn Writer<Transaction>>, Box<dyn Error>> {
     match dest {
         "bin" => Ok(Box::new(bin_format::BinaryWriter::new(file))),
-        "text" => Ok(Box::new(text_format::BatchTextWriter::new(file))),
+        "text" => Ok(Box::new(text_format::TextWriter::new(file))),
         "csv" => Ok(Box::new(csv_format::CsvWriter::new(file))),
         _ => Err("Unknown destination format".into()),
     }
