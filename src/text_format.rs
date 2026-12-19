@@ -1,14 +1,10 @@
 use crate::format::{Reader, Writer};
-use crate::model::{OpKind, Transaction, TransactionAmount};
+use crate::model::Transaction;
 use std::error::Error;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufReader, Read, Write};
 
 pub trait TextMarshaler<W: Write> {
     fn marshal(&mut self, write: &mut W) -> Result<usize, Box<dyn Error>>;
-}
-
-pub trait TextUnmarshaller<R: Read> {
-    fn unmarshal(&mut self, reader: &mut BufReader<R>) -> Result<usize, Box<dyn Error>>;
 }
 
 pub struct TextReader<R: Read> {
@@ -25,53 +21,43 @@ impl<R: Read> Reader<Transaction> for TextReader<R> {
     fn read_all(&mut self) -> Result<Vec<Transaction>, Box<dyn Error>> {
         let mut transactions: Vec<Transaction> = Vec::with_capacity(4);
         loop {
-            let mut line = String::new();
-            let read = self.r.read_line(&mut line)?;
+            let mut transaction = Transaction::default();
+            let read = TextUnmarshaller::unmarshal(&mut transaction, &mut self.r)?;
             if read == 0 {
                 break;
             }
-            let mut transaction = Transaction::default();
-            let parts = line.split(";").map(|x| x.trim()).collect::<Vec<&str>>();
-            if parts.len() != 4 {
-                return Err(format!("Invalid number of fields provided: {}", parts.len()).into());
-            }
-            transaction.date = parts[0].to_string();
-            transaction.category = parts[1].to_string();
-            transaction.kind = OpKind::try_from(parts[2])?;
-            transaction.amount = TransactionAmount::new(parts[3].parse()?);
             transactions.push(transaction);
         }
         Ok(transactions)
     }
 }
 
-pub struct BatchTextWriter<W: Write> {
+pub struct TextWriter<W: Write> {
     w: W,
 }
 
-impl<W: Write> BatchTextWriter<W> {
+impl<W: Write> TextWriter<W> {
     pub fn new(w: W) -> Self {
         Self { w }
     }
 }
 
-impl<W: Write> Writer<Transaction> for BatchTextWriter<W> {
+impl<W: Write> Writer<Transaction> for TextWriter<W> {
     fn write_all(&mut self, value: &[Transaction]) -> Result<usize, Box<dyn Error>> {
         let mut written = 0;
         for transaction in value.iter() {
-            let str = String::from(
-                format!(
-                    "{};{};{};{}\n",
-                    transaction.date, transaction.category, transaction.kind, transaction.amount
-                )
-                .as_str(),
-            );
-            let buf = str.as_bytes();
-            self.w.write_all(buf)?;
-            written += buf.len();
+            written += TextMarshaller::marshal(transaction, &mut self.w)?;
         }
         Ok(written)
     }
+}
+
+pub trait TextMarshaller<W: Write> {
+    fn marshal(&self, w: &mut W) -> Result<usize, Box<dyn Error>>;
+}
+
+pub trait TextUnmarshaller<R: Read> {
+    fn unmarshal(&mut self, r: &mut BufReader<R>) -> Result<usize, Box<dyn Error>>;
 }
 
 // ==================== ТЕСТЫ ====================
@@ -99,7 +85,7 @@ mod tests {
         ];
 
         let mut buf: Vec<u8> = Vec::new();
-        let mut w = BatchTextWriter::new(&mut buf);
+        let mut w = TextWriter::new(&mut buf);
         w.write_all(&data).unwrap();
         let actual = String::from_utf8(buf).unwrap();
 

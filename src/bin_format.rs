@@ -1,5 +1,5 @@
 use crate::format::{Reader, Writer};
-use crate::model::{OpKind, Transaction, TransactionAmount};
+use crate::model::{Transaction};
 use std::error::Error;
 use std::io::{Read, Write};
 
@@ -12,31 +12,31 @@ impl<R: Read> BinaryReader<R> {
     pub fn new(r: R) -> Self {
         Self { r }
     }
-    fn read_i32(&mut self) -> Result<i32, Box<dyn Error>> {
+    pub fn read_i32(&mut self) -> Result<i32, Box<dyn Error>> {
         let mut bytes = [0u8; 4];
         self.r.read_exact(&mut bytes)?;
         let v = i32::from_le_bytes(bytes.try_into().map_err(|_| "invalid int32")?);
         Ok(v)
     }
-    fn read_i64(&mut self) -> Result<i64, Box<dyn Error>> {
+    pub fn read_i64(&mut self) -> Result<i64, Box<dyn Error>> {
         let mut bytes = [0u8; 8];
         self.r.read_exact(&mut bytes)?;
         let v = i64::from_le_bytes(bytes.try_into().map_err(|_| "invalid int64")?);
         Ok(v)
     }
-    fn read_f32(&mut self) -> Result<f32, Box<dyn Error>> {
+    pub fn read_f32(&mut self) -> Result<f32, Box<dyn Error>> {
         let mut bytes = [0u8; 4];
         self.r.read_exact(&mut bytes)?;
         let v = f32::from_le_bytes(bytes.try_into().map_err(|_| "invalid float")?);
         Ok(v)
     }
-    fn read_f64(&mut self) -> Result<f64, Box<dyn Error>> {
+    pub fn read_f64(&mut self) -> Result<f64, Box<dyn Error>> {
         let mut bytes = [0u8; 8];
         self.r.read_exact(&mut bytes)?;
         let v = f64::from_le_bytes(bytes.try_into().map_err(|_| "invalid double")?);
         Ok(v)
     }
-    fn read_bool(&mut self) -> Result<bool, Box<dyn Error>> {
+    pub fn read_bool(&mut self) -> Result<bool, Box<dyn Error>> {
         let mut bytes = [0u8; 1];
         self.r.read_exact(&mut bytes)?;
         let v = match bytes[0] {
@@ -46,7 +46,7 @@ impl<R: Read> BinaryReader<R> {
         };
         Ok(v)
     }
-    fn read_string(&mut self) -> Result<String, Box<dyn Error>> {
+    pub fn read_string(&mut self) -> Result<String, Box<dyn Error>> {
         let str_size = self.read_i64()?;
         let mut bytes = vec![0u8; str_size as usize];
         self.r.read_exact(&mut bytes)?;
@@ -63,10 +63,7 @@ impl<R: Read> Reader<Transaction> for BinaryReader<R> {
         let mut transactions: Vec<Transaction> = Vec::with_capacity(size as usize);
         while size > 0 {
             let mut transaction = Transaction::default();
-            transaction.date = self.read_string()?;
-            transaction.category = self.read_string()?;
-            transaction.kind = OpKind::try_from(self.read_string()?.as_str())?;
-            transaction.amount = TransactionAmount::new(self.read_i64()?);
+            BinUnmarshaller::unmarshal(&mut transaction, self)?;
             transactions.push(transaction);
             size -= 1;
         }
@@ -83,57 +80,66 @@ impl<W: Write> BinaryWriter<W> {
         Self { w }
     }
 
-    fn write_i32(&mut self, value: i32) -> Result<usize, Box<dyn Error>> {
+    pub fn write_i32(&mut self, value: i32) -> Result<usize, Box<dyn Error>> {
         let b = value.to_le_bytes();
-        Ok(self.w.write(&b)?)
+        self.w.write_all(&b)?;
+        Ok(b.len())
     }
-    fn write_i64(&mut self, value: i64) -> Result<usize, Box<dyn Error>> {
+    pub fn write_i64(&mut self, value: i64) -> Result<usize, Box<dyn Error>> {
         let b = value.to_le_bytes();
-        Ok(self.w.write(&b)?)
-    }
-
-    fn write_f32(&mut self, value: f32) -> Result<usize, Box<dyn Error>> {
-        let b = value.to_le_bytes();
-        Ok(self.w.write(&b)?)
+        self.w.write_all(&b)?;
+        Ok(b.len())
     }
 
-    fn write_f64(&mut self, value: f64) -> Result<usize, Box<dyn Error>> {
+    pub fn write_f32(&mut self, value: f32) -> Result<usize, Box<dyn Error>> {
         let b = value.to_le_bytes();
-        Ok(self.w.write(&b)?)
+        self.w.write_all(&b)?;
+        Ok(b.len())
     }
 
-    fn write_bool(&mut self, value: bool) -> Result<usize, Box<dyn Error>> {
+    pub fn write_f64(&mut self, value: f64) -> Result<usize, Box<dyn Error>> {
+        let b = value.to_le_bytes();
+        self.w.write_all(&b)?;
+        Ok(b.len())
+    }
+
+    pub fn write_bool(&mut self, value: bool) -> Result<usize, Box<dyn Error>> {
         let b: u8 = match value {
             true => 1,
             false => 0,
         };
         let buf = [b];
-        Ok(self.w.write(&buf)?)
+        self.w.write_all(&buf)?;
+        Ok(buf.len())
     }
 
-    fn write_string(&mut self, value: &str) -> Result<usize, Box<dyn Error>> {
+    pub fn write_string(&mut self, value: &str) -> Result<usize, Box<dyn Error>> {
         let str_buf = value.as_bytes();
         let str_size_buf = (str_buf.len() as i64).to_le_bytes();
-        self.w.write(&str_size_buf)?;
-        self.w.write(&str_buf)?;
+        self.w.write_all(&str_size_buf)?;
+        self.w.write_all(&str_buf)?;
         Ok(str_buf.len() + str_size_buf.len())
     }
 }
 
 impl<W: Write> Writer<Transaction> for BinaryWriter<W> {
     fn write_all(&mut self, value: &[Transaction]) -> Result<usize, Box<dyn Error>> {
-        let size = value.len() as i64;
-        let b = size.to_le_bytes();
-        let mut written = self.w.write(&b)?;
-        for transaction in value.iter() {
-            let t = transaction.clone();
-            written += self.write_string(t.date.as_str())?;
-            written += self.write_string(t.category.as_str())?;
-            written += self.write_string(t.kind.to_string().as_str())?;
-            written += self.write_i64(t.amount.value())?;
+        let mut written = self.write_i64(value.len() as i64)?;
+
+        for transaction in value {
+            written += BinMarshaller::marshal(transaction, self)?;
         }
+
         Ok(written)
     }
+}
+
+pub trait BinMarshaller<W: Write> {
+    fn marshal(&self, w: &mut BinaryWriter<W>) -> Result<usize, Box<dyn Error>>;
+}
+
+pub trait BinUnmarshaller<R: Read> {
+    fn unmarshal(&mut self, r: &mut BinaryReader<R>) -> Result<usize, Box<dyn Error>>;
 }
 
 // ==================== ТЕСТЫ ====================

@@ -1,5 +1,17 @@
+use crate::bin_format::BinMarshaller;
+use crate::bin_format::BinUnmarshaller;
+use crate::bin_format::BinaryReader;
+use crate::bin_format::BinaryWriter;
+use crate::csv_format::CsvMarshaller;
+use crate::csv_format::CsvUnmarshaller;
+use crate::csv_format::Header;
+use crate::text_format::{TextMarshaller, TextUnmarshaller};
+use std::error::Error;
 use std::fmt::{Display, Formatter};
-
+use std::io::{BufRead, BufReader, Read, Write};
+use ypbank_macros::{
+    BinMarshal, BinUnmarshal, CsvHeader, CsvMarshal, CsvUnmarshal, TextMarshal, TextUnmarshal,
+};
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum OpKind {
@@ -40,6 +52,19 @@ impl Display for OpKind {
         }
     }
 }
+
+impl<W: Write> BinMarshaller<W> for OpKind {
+    fn marshal(&self, w: &mut BinaryWriter<W>) -> Result<usize, Box<dyn Error>> {
+        w.write_string(&self.to_string().as_str())
+    }
+}
+
+impl<R: Read> BinUnmarshaller<R> for OpKind {
+    fn unmarshal(&mut self, r: &mut BinaryReader<R>) -> Result<usize, Box<dyn Error>> {
+        *self = OpKind::try_from(r.read_string()?.as_str())?;
+        Ok(0)
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TransactionAmount(i64);
 
@@ -57,11 +82,59 @@ impl Display for TransactionAmount {
         write!(f, "{}", self.0)
     }
 }
-#[derive(Debug, Clone, PartialEq)]
+
+impl TryFrom<&str> for TransactionAmount {
+    type Error = String;
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value.parse::<i64>() {
+            Ok(value) => Ok(TransactionAmount::new(value)),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}
+
+impl TryFrom<i64> for TransactionAmount {
+    type Error = String;
+    fn try_from(value: i64) -> Result<Self, Self::Error> {
+        Ok(TransactionAmount::new(value))
+    }
+}
+
+impl<W: Write> BinMarshaller<W> for TransactionAmount {
+    fn marshal(&self, w: &mut BinaryWriter<W>) -> Result<usize, Box<dyn Error>> {
+        w.write_i64(self.0)
+    }
+}
+
+impl<R: Read> BinUnmarshaller<R> for TransactionAmount {
+    fn unmarshal(&mut self, r: &mut BinaryReader<R>) -> Result<usize, Box<dyn Error>> {
+        let s = r.read_i64()?;
+        self.0 = s;
+        Ok(s.to_le_bytes().len())
+    }
+}
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    TextMarshal,
+    TextUnmarshal,
+    CsvHeader,
+    CsvMarshal,
+    CsvUnmarshal,
+    BinMarshal,
+    BinUnmarshal,
+)]
+#[text(sep = ";")]
+#[csv(sep = ",")]
 pub struct Transaction {
+    #[pos(order = 0)]
     pub date: String,
+    #[pos(order = 1)]
     pub category: String,
+    #[pos(order = 2)]
     pub kind: OpKind,
+    #[pos(order = 3)]
     pub amount: TransactionAmount,
 }
 
