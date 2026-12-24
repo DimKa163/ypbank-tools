@@ -43,7 +43,7 @@ pub fn derive_marshal(input: TokenStream) -> TokenStream {
     }
     let result = quote! {
         impl<W: Write> BinMarshaller<W> for #name {
-            fn marshal(&self, w: &mut BinaryWriter<W>) -> Result<usize, Box<dyn Error>> {
+            fn marshal(&self, w: &mut BinaryWriter<W>) -> Result<usize, YpError> {
                 let mut written = 0;
                  #(#quots)*
                 Ok(written)
@@ -97,7 +97,7 @@ pub fn derive_unmarshal(input: TokenStream) -> TokenStream {
     }
     let result = quote! {
         impl<R: Read> BinUnmarshaller<R> for #name {
-            fn unmarshal(&mut self, reader: &mut BinaryReader<R>) -> Result<usize, Box<dyn Error>> {
+            fn unmarshal(&mut self, reader: &mut BinaryReader<R>) -> Result<usize, YpError> {
                 let mut read = 0;
                  #(#quots)*
                 Ok(read)

@@ -38,7 +38,7 @@ pub fn derive_header(input: TokenStream) -> TokenStream {
     }
     let result = quote!{
         impl Header for #name {
-            fn header(self) -> String {
+            fn header() -> String {
                 let mut cols = Vec::new();
                  #(#quots)*
                 let mut header = cols.join(#separator);
@@ -87,7 +87,7 @@ pub fn derive_marshal(input: TokenStream) -> TokenStream {
     };
     let result = quote! {
         impl<W: Write> CsvMarshaller<W> for #name {
-            fn marshal(&self, w: &mut W) -> Result<usize, Box<dyn Error>> {
+            fn marshal(&self, w: &mut W) -> Result<usize, YpError> {
                 #for_quote
                 let mut joined = values.join(#separator);
                 joined.push_str("\n");
@@ -159,7 +159,7 @@ pub fn derive_unmarshal(input: TokenStream) -> TokenStream {
     let field_count = ordered_field.len();
     let result = quote! {
         impl<R: Read> CsvUnmarshaller<R> for #name {
-            fn unmarshal(&mut self, r: &mut BufReader<R>) -> Result<usize, Box<dyn Error>>{
+            fn unmarshal(&mut self, r: &mut BufReader<R>) -> Result<usize, YpError> {
                 let mut line = String::new();
                 let read: usize = r.read_line(&mut line)?;
                 if read == 0 {
@@ -167,7 +167,7 @@ pub fn derive_unmarshal(input: TokenStream) -> TokenStream {
                 }
                 let values = line.split(#separator).map(|x| x.trim()).collect::<Vec<&str>>();
                 if values.len() != #field_count {
-                    return Err(format!("Invalid number of fields provided: {}", values.len()).into());
+                     return Err(YpError::InvalidSchema);
                 }
                 #for_quote
 
