@@ -1,16 +1,17 @@
+use crate::error::YpError;
 use crate::format::{Reader, Writer};
 use crate::model::Transaction;
-use std::error::Error;
 use std::io::{BufReader, Read, Write};
 
-pub trait TextMarshaler<W: Write> {
-    fn marshal(&mut self, write: &mut W) -> Result<usize, Box<dyn Error>>;
-}
-
+/// Читает по одной транзакции из каждой строки текста без заголовка.
+///
+/// Поля разделяются `;` в порядке: дата, категория, вид операции, сумма.
+/// Пробелы по краям полей удаляются; кавычки и экранирование не поддерживаются.
 pub struct TextReader<R: Read> {
     r: BufReader<R>,
 }
 impl<R: Read> TextReader<R> {
+    /// Создаёт буферизованный читатель, принимая владение источником.
     pub fn new(r: R) -> TextReader<R> {
         let reader = BufReader::new(r);
         TextReader { r: reader }
@@ -18,7 +19,7 @@ impl<R: Read> TextReader<R> {
 }
 
 impl<R: Read> Reader<Transaction> for TextReader<R> {
-    fn read_all(&mut self) -> Result<Vec<Transaction>, Box<dyn Error>> {
+    fn read_all(&mut self) -> Result<Vec<Transaction>, YpError> {
         let mut transactions: Vec<Transaction> = Vec::with_capacity(4);
         loop {
             let mut transaction = Transaction::default();
@@ -32,18 +33,23 @@ impl<R: Read> Reader<Transaction> for TextReader<R> {
     }
 }
 
+/// Записывает по одной транзакции на строку с разделителем `;` без заголовка.
+///
+/// Каждая запись завершается `\n`. Поля не экранируются, поэтому строки
+/// не должны содержать `;` и переводы строк.
 pub struct TextWriter<W: Write> {
     w: W,
 }
 
 impl<W: Write> TextWriter<W> {
+    /// Создаёт писатель, принимая владение назначением с его текущей позиции.
     pub fn new(w: W) -> Self {
         Self { w }
     }
 }
 
 impl<W: Write> Writer<Transaction> for TextWriter<W> {
-    fn write_all(&mut self, value: &[Transaction]) -> Result<usize, Box<dyn Error>> {
+    fn write_all(&mut self, value: &[Transaction]) -> Result<usize, YpError> {
         let mut written = 0;
         for transaction in value.iter() {
             written += TextMarshaller::marshal(transaction, &mut self.w)?;
@@ -52,12 +58,27 @@ impl<W: Write> Writer<Transaction> for TextWriter<W> {
     }
 }
 
+/// Сериализация одного значения в строку текстового формата.
 pub trait TextMarshaller<W: Write> {
-    fn marshal(&self, w: &mut W) -> Result<usize, Box<dyn Error>>;
+    /// Записывает строку с завершающим `\n` и возвращает число записанных байтов.
+    ///
+    /// # Errors
+    ///
+    /// Возвращает ошибку ввода-вывода; строка может быть записана частично.
+    fn marshal(&self, w: &mut W) -> Result<usize, YpError>;
 }
 
+/// Десериализация одного значения из строки текстового формата.
 pub trait TextUnmarshaller<R: Read> {
-    fn unmarshal(&mut self, r: &mut BufReader<R>) -> Result<usize, Box<dyn Error>>;
+    /// Обновляет значение из следующей строки и возвращает число прочитанных байтов.
+    ///
+    /// Возвращает `0` при конце потока. Пробелы по краям полей удаляются.
+    ///
+    /// # Errors
+    ///
+    /// Возвращает ошибку чтения, числа полей или преобразования значения.
+    /// При ошибке значение может быть обновлено частично.
+    fn unmarshal(&mut self, r: &mut BufReader<R>) -> Result<usize, YpError>;
 }
 
 // ==================== ТЕСТЫ ====================

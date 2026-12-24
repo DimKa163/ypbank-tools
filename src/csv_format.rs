@@ -1,20 +1,26 @@
+use crate::error::YpError;
 use crate::format::{Reader, Writer};
 use crate::model::Transaction;
-use std::error::Error;
 use std::io::{BufRead, BufReader, Read, Write};
 
+/// Читает транзакции CSV с разделителем `,`.
+///
+/// Первая строка пропускается как заголовок без проверки содержимого.
+/// Далее ожидаются дата, категория, вид операции и сумма. Пробелы по краям
+/// полей удаляются; кавычки и экранирование разделителей не поддерживаются.
 pub struct CsvReader<R: Read> {
     r: R,
 }
 
 impl<R: Read> CsvReader<R> {
+    /// Создаёт читатель, принимая владение источником с его текущей позиции.
     pub fn new(r: R) -> Self {
         CsvReader { r }
     }
 }
 
 impl<R: Read> Reader<Transaction> for CsvReader<R> {
-    fn read_all(&mut self) -> Result<Vec<Transaction>, Box<dyn Error>> {
+    fn read_all(&mut self) -> Result<Vec<Transaction>, YpError> {
         let mut buf_reader = BufReader::new(&mut self.r);
         let mut header = String::new();
         buf_reader.read_line(&mut header)?;
@@ -32,35 +38,63 @@ impl<R: Read> Reader<Transaction> for CsvReader<R> {
     }
 }
 
+/// Записывает транзакции CSV с разделителем `,` и переводом строки `\n`.
+///
+/// Для непустой коллекции сначала записывает `date,category,kind,amount`.
+/// Пустая коллекция не записывает даже заголовок. Поля не экранируются,
+/// поэтому строки не должны содержать запятые и переводы строк.
 pub struct CsvWriter<W: Write> {
     w: W,
 }
 impl<W: Write> CsvWriter<W> {
+    /// Создаёт писатель, принимая владение назначением с его текущей позиции.
     pub fn new(w: W) -> Self {
         CsvWriter { w }
     }
 }
 impl<W: Write> Writer<Transaction> for CsvWriter<W> {
-    fn write_all(&mut self, value: &[Transaction]) -> Result<usize, Box<dyn Error>> {
+    fn write_all(&mut self, value: &[Transaction]) -> Result<usize, YpError> {
         let mut written = 0;
-        let v = value[0].clone().header();
-        written += self.w.write(v.as_bytes())?;
+        if value.is_empty() {
+            return Ok(written);
+        }
+        let v = Transaction::header();
+        let b = v.as_bytes();
+        self.w.write_all(b)?;
+        written += b.len();
         for transaction in value {
             written += CsvMarshaller::marshal(transaction, &mut self.w)?;
         }
         Ok(written)
     }
 }
+/// Формирование строки заголовка CSV.
 pub trait Header {
-    fn header(self) -> String;
+    /// Возвращает имена полей в порядке сериализации с завершающим `\n`.
+    fn header() -> String;
 }
 
+/// Сериализация одного значения в строку CSV без заголовка.
 pub trait CsvMarshaller<W: Write> {
-    fn marshal(&self, w: &mut W) -> Result<usize, Box<dyn Error>>;
+    /// Записывает строку с завершающим `\n` и возвращает число записанных байтов.
+    ///
+    /// # Errors
+    ///
+    /// Возвращает ошибку ввода-вывода; строка может быть записана частично.
+    fn marshal(&self, w: &mut W) -> Result<usize, YpError>;
 }
 
+/// Десериализация одной строки CSV без чтения заголовка.
 pub trait CsvUnmarshaller<R: Read> {
-    fn unmarshal(&mut self, r: &mut BufReader<R>) -> Result<usize, Box<dyn Error>>;
+    /// Обновляет значение из следующей строки и возвращает число прочитанных байтов.
+    ///
+    /// Возвращает `0` при конце потока. Пробелы по краям полей удаляются.
+    ///
+    /// # Errors
+    ///
+    /// Возвращает ошибку чтения, числа полей или преобразования значения.
+    /// При ошибке значение может быть обновлено частично.
+    fn unmarshal(&mut self, r: &mut BufReader<R>) -> Result<usize, YpError>;
 }
 // ==================== ТЕСТЫ ====================
 #[cfg(test)]
