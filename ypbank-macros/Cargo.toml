@@ -1,0 +1,12 @@
+[package]
+name = "ypbank-macros"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = "3.0.10"
+proc-macro2 = "1"
+quote = "1"
