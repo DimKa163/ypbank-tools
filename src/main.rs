@@ -1,45 +1,52 @@
-use std::io::{BufRead, Write, stdin, stdout};
 use std::path::Path;
-use ypbank_tools::{compare, convert};
+use std::process::ExitCode;
+use ypbank_tools::format::Format;
+use ypbank_tools::{convert, convert_to_stdout};
 
-fn main() {
-    println!("====yp-bank CLI Tools====");
-    println!("Commands:");
-    println!("  convert <source> <destination>");
-    println!("  compare <file_a> <file_b>");
-    loop {
-        print!("> ");
-        stdout().flush().unwrap();
+const USAGE: &str = "Usage:\n  converter convert <source> <destination>\n  converter convert <source> - --format <txt|csv|bin>";
 
-        let mut input = String::new();
-        if stdin().lock().read_line(&mut input).unwrap() == 0 {
-            break;
-        }
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.len() == 1 && matches!(args[0].as_str(), "--help" | "-h") {
+        println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
 
-        let args: Vec<&str> = input
-            .trim()
-            .split_whitespace()
-            .map(|s| s.trim_matches('"'))
-            .collect();
-        if args.is_empty() {
-            continue;
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Convert error: {error}");
+            ExitCode::FAILURE
         }
-        if args.len() < 3 {
-            panic!("not enough arguments");
+    }
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    if args.len() < 3 || args[0] != "convert" {
+        return Err(USAGE.to_string());
+    }
+    let src_path = Path::new(&args[1]);
+    if args[2] == "-" {
+        if args.len() != 5 || args[3] != "--format" {
+            return Err(USAGE.to_string());
         }
-        let src_path = Path::new(args[1]);
-        let dest_path = Path::new(args[2]);
-        match args[0] {
-            "convert" => match convert(src_path, dest_path) {
-                Err(e) => eprintln!("Convert error: {}", e),
-                _ => println!("Converted: {}", args[1]),
-            },
-            "compare" => match compare(src_path, dest_path) {
-                Err(e) => eprintln!("Compare error: {}", e),
-                _ => println!("File equals."),
-            },
-            _ => eprintln!("Unknown convert command: {}", args[0]),
+        let format = match args[4].as_str() {
+            "txt" | "text" => Format::Text,
+            "csv" => Format::Csv,
+            "bin" => Format::Binary,
+            other => {
+                return Err(format!(
+                    "Unsupported stdout format: {other}. Use txt, csv or bin."
+                ));
+            }
+        };
+        convert_to_stdout(src_path, format).map_err(|error| error.to_string())
+    } else {
+        if args.len() != 3 {
+            return Err(USAGE.to_string());
         }
-        break;
+        convert(src_path, Path::new(&args[2])).map_err(|error| error.to_string())?;
+        println!("Converted: {}", args[1]);
+        Ok(())
     }
 }

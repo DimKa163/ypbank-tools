@@ -160,8 +160,8 @@ mod test {
             r,
             Err(YpError::TransactionMismatch {
                 pos: 2,
-                t_a: a,
-                t_b: b
+                t_a: _a,
+                t_b: _b
             })
         ));
     }
